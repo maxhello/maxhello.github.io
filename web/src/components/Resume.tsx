@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Tag, NumberedSection } from './ui'
 import { useInView } from '../hooks/useInView'
 import { resume, isSample } from '../data/resume'
+import { site, githubProfileUrl } from '../site.config'
 
 const reduceMotion = () =>
   typeof window !== 'undefined' &&
@@ -72,7 +73,9 @@ function Stat({ s, active }: { s: (typeof resume.stats)[number]; active: boolean
     <GlowCard className="text-center">
       <div className="heading-gradient font-mono text-2xl font-bold tabular-nums">
         {s.prefix}
-        {v.toFixed(s.decimals)}
+        {/* 打印时计数动画不会跑,直接给终值 */}
+        <span className="screen-only">{v.toFixed(s.decimals)}</span>
+        <span className="print-only">{s.to.toFixed(s.decimals)}</span>
         {s.suffix}
       </div>
       <div className="mt-1 text-xs text-gray-400">{s.label}</div>
@@ -93,7 +96,14 @@ export default function Resume() {
 
   return (
     <section className="resume space-y-10 pt-8">
-      <NumberedSection number="01" title="Resume" id="resume" />
+      <div className="resume-noprint">
+        <NumberedSection number="01" title="Resume" id="resume" />
+      </div>
+      {/* 打印版页眉:姓名 + 纯文本联系方式(屏幕上终端里的 ~/github 打印出来看不到链接) */}
+      <div className="resume-print-head print-only">
+        <span className="resume-print-name">{site.siteName}</span>
+        <span>{site.siteUrl.replace('https://', '')} · {githubProfileUrl.replace('https://', '')} · {resume.location}</span>
+      </div>
       {isSample && <p className="resume-sample">SAMPLE — placeholder resume, not real work history.</p>}
 
       {/* 终端窗口:旋转渐变光边 */}
@@ -109,22 +119,22 @@ export default function Resume() {
             </button>
           </div>
           <div className="space-y-2 p-5 font-mono text-sm">
-            <p>
+            <p className="resume-noprint">
               <span className="text-cyan-400">$</span> <span className="text-gray-400">whoami</span>
             </p>
-            <p className="text-lg text-gray-100 sm:text-xl">
+            <p className="resume-title text-lg text-gray-100 sm:text-xl">
               {typed}
               <span className="resume-caret" aria-hidden />
             </p>
-            <p className="pb-2 font-sans leading-relaxed text-gray-400">{resume.tagline}</p>
+            <p className="resume-tagline pb-2 font-sans leading-relaxed text-gray-400">{resume.tagline}</p>
             {resume.terminal.map((t) => (
-              <p key={t.cmd}>
+              <p key={t.cmd} className="resume-noprint">
                 <span className="text-cyan-400">$</span> <span className="text-gray-400">{t.cmd}</span>
                 <br />
                 <span className="text-violet-300">{t.out}</span>
               </p>
             ))}
-            <p className="flex flex-wrap gap-x-4 gap-y-1 pt-2">
+            <p className="resume-noprint flex flex-wrap gap-x-4 gap-y-1 pt-2">
               <span className="text-gray-500">{resume.location}</span>
               {resume.links.map((l) =>
                 l.href.startsWith('/') ? (
@@ -143,7 +153,7 @@ export default function Resume() {
       </div>
 
       {/* 数字卡片:滚动计数 */}
-      <div ref={stats.ref} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div ref={stats.ref} className="resume-stats grid grid-cols-2 gap-3 sm:grid-cols-4">
         {resume.stats.map((s) => (
           <Stat key={s.label} s={s} active={stats.inView} />
         ))}
@@ -207,7 +217,7 @@ export default function Resume() {
       {/* 技能:GitHub 语言占比光条 + 分组卡片 */}
       <div className="space-y-5">
         <SectionLabel>Skills</SectionLabel>
-        <GlowCard>
+        <GlowCard className="resume-langs">
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2 font-mono text-xs">
             <span className="uppercase tracking-wider text-violet-400">Code on GitHub</span>
             <span className="text-gray-500">share of public repos · Dec 2026</span>
@@ -219,7 +229,12 @@ export default function Resume() {
                 <div className="resume-bar">
                   <div
                     className="resume-bar-fill"
-                    style={{ width: langs.inView ? `${Math.max(l.share, 2)}%` : 0, transitionDelay: `${i * 90}ms` }}
+                    style={{
+                      width: langs.inView ? `${Math.max(l.share, 2)}%` : 0,
+                      transitionDelay: `${i * 90}ms`,
+                      // 打印时按终值画(不依赖进入视口)
+                      ['--w' as string]: `${Math.max(l.share, 2)}%`,
+                    }}
                   />
                 </div>
                 <span className="text-right text-gray-500">{l.share}%</span>
@@ -227,7 +242,7 @@ export default function Resume() {
             ))}
           </div>
         </GlowCard>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="resume-skills grid gap-4 sm:grid-cols-2">
           {resume.skills.map((g) => (
             <GlowCard key={g.group}>
               <div className="mb-2 font-mono text-xs uppercase tracking-wider text-violet-400">{g.group}</div>

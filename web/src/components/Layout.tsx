@@ -33,8 +33,8 @@ export default function Layout({ children }: { children: ReactNode }) {
             <span className="heading-gradient">Max</span>
             <span className="hidden size-2 animate-pulse rounded-full bg-cyan-400 align-middle sm:inline-block" />
           </Link>
-          {/* 窄屏允许横向滚动兜底,避免导航项挤爆 375px */}
-          <nav className="flex min-w-0 items-center gap-0.5 overflow-x-auto text-[13px] sm:text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {/* 手机上导航铺满 Max 右侧(均匀分布,不在中间留空);窄屏允许横向滚动兜底 */}
+          <nav className="ml-2 flex min-w-0 flex-1 items-center justify-between gap-0.5 overflow-x-auto sm:ml-0 sm:flex-none sm:justify-end text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {navItems.map(({ to, label }) => (
               <NavLink
                 key={to}
