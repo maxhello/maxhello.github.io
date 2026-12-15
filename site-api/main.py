@@ -582,7 +582,7 @@ def learning_doc(key: str, background: BackgroundTasks) -> Response:
 # 同步执行(十来秒),一次只跑一个;两次之间至少隔 REFRESH_COOLDOWN_SECONDS,别把多邻国接口打太勤。
 REFRESH_COOLDOWN_SECONDS = 600
 _refresh_lock = threading.Lock()
-_last_refresh = 0.0
+_last_refresh = float("-inf")  # 不能用 0:monotonic 从开机算起,机器刚开机不到冷却时长时首次也会被拒
 
 
 @app.post("/api/learning/refresh")

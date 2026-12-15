@@ -20,7 +20,7 @@ def make_client(github_login: str = "maxhello", pat_ok: bool = True):
     main.Base.metadata.drop_all(main.engine)
     main.Base.metadata.create_all(main.engine)
     main._learning_cache.clear()
-    main._last_refresh = 0.0
+    main._last_refresh = float("-inf")
     with TestClient(
         main.app, base_url="https://testserver"
     ) as client:  # https 让 secure cookie 可回传
