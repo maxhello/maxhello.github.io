@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { OwnerSignIn, OwnerSyncButton } from '../components/OwnerSync'
+import { OwnerSignIn, OwnerSyncError, OwnerSyncIcon, useOwnerSync } from '../components/OwnerSync'
 import { learning } from '../lib/learning'
 import { Link } from 'react-router-dom'
 import { Card, SectionTitle, SectionSubtitle } from '../components/ui'
@@ -1064,6 +1064,7 @@ function ActivityWall() {
 export default function English() {
   usePageTitle('English')
   const streakN = useCountUp(latest?.streak ?? 0)
+  const ownerSync = useOwnerSync()
   if (!latest) {
     return (
       <div>
@@ -1099,7 +1100,14 @@ export default function English() {
           </div>
           <div className="hidden h-10 w-px bg-gray-800 sm:block" />
           <div className="text-right sm:text-left">
-            <Eyebrow>Today · {todayIso}</Eyebrow>
+            <Eyebrow>
+              <span className="whitespace-nowrap">
+                {/* 手机上省掉年份,给同步图标腾地方 */}
+                Today · <span className="hidden sm:inline">{todayIso.slice(0, 5)}</span>
+                {todayIso.slice(5)}
+                <OwnerSyncIcon sync={ownerSync} />
+              </span>
+            </Eyebrow>
           {todayDetail ? (
             todayDetail.lessons > 0 ? (
               <div className="mt-1 flex justify-end gap-3.5 text-sm whitespace-nowrap sm:justify-start">
@@ -1141,7 +1149,7 @@ export default function English() {
               </span>
             </div>
           ) : null}
-          <OwnerSyncButton />
+          <OwnerSyncError sync={ownerSync} />
           </div>
         </div>
         <RecentPanel />
@@ -1243,13 +1251,8 @@ export default function English() {
       </Card>
 
       <p className="text-sm text-gray-500">
-        Data source: Duolingo API (synced daily) · study time as recorded by
-        Duolingo.{' '}
-        {hasSpeaking &&
-          'Speaking: Praktika app data, minutes from lesson start to finish, abandoned attempts not counted; days in Beijing time. '} Score tracked since Aug 16 — earlier moves unrecorded, Aug 16–20 reconstructed from
-        unit progress. Score step dates from lesson timestamps since Aug 29 and from snapshot times
-        before. Started Jul 27 via placement test (Intro skipped, score placed in A1); ≈ is the
-        estimate for the next score 🦉 · <OwnerSignIn />
+        Data from {hasSpeaking ? 'Duolingo and Praktika' : 'Duolingo'}, synced daily (Beijing time). Started
+        Jul 27 via placement test; score tracked since Aug 16. ≈ marks an estimate · <OwnerSignIn />
       </p>
     </div>
   )
