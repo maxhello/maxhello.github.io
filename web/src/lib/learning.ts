@@ -19,9 +19,23 @@ export const learning: { duolingo: unknown; praktika: unknown } = {
   praktika: EMPTY_PRAKTIKA,
 }
 
+/** 刚手动刷新过(lib/owner.ts 设的标记):这次绕过浏览器缓存,否则 max-age 内还是旧文档 */
+const bypassCache = (() => {
+  try {
+    const hit = sessionStorage.getItem('learning-refreshed') != null
+    sessionStorage.removeItem('learning-refreshed')
+    return hit
+  } catch {
+    return false
+  }
+})()
+
 async function fetchDoc(key: string): Promise<unknown> {
   try {
-    const res = await fetch(`${site.api}/api/learning/${key}`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+    const res = await fetch(`${site.api}/api/learning/${key}`, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      cache: bypassCache ? 'reload' : 'default',
+    })
     if (!res.ok) return null
     const doc: unknown = await res.json()
     return doc && typeof doc === 'object' ? doc : null

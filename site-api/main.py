@@ -19,14 +19,25 @@ import datetime
 import json
 import os
 import secrets
+import threading
+import time
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 from urllib.parse import urlencode, urlsplit
 
 import httpx
-from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import (
+    BackgroundTasks,
+    Cookie,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Request,
+)
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from livekit import api as lk_api
 from livekit.protocol import agent_dispatch as lk_dispatch
 from livekit.protocol.room import RoomConfiguration
@@ -34,6 +45,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
+import collect
 from auth import GITHUB_ALLOWLIST, JWT_SECRET, _github_login, current_user, make_token
 from models import (
     LEARNING_DOC_KEYS,
@@ -41,6 +53,7 @@ from models import (
     CorrectionRow,
     LearningDocRow,
     MessageRow,
+    SessionLocal,
     SessionRow,
     UserRow,
     engine,
@@ -171,6 +184,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# 学习数据文档 ~30KB JSON,压缩后约 1/5;小响应不压(压缩头开销比收益大)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 def auth_dep(authorization: str = Header(""), db: Session = Depends(get_db)) -> UserRow:
@@ -511,14 +526,87 @@ def delete_session(
 # 写入只走 collect.py(k3s CronJob / 手工 seed),这里不开写接口。
 LEARNING_CACHE = "public, max-age=300"
 
+# 进程内缓存(stale-while-revalidate):文档一天只变一次(04:30 采集),每次都查 Neon 要 1 秒上下。
+# 命中就直接回缓存;过了 LEARNING_STALE_SECONDS 仍先回旧值,响应发出后在后台重读一次。
+# 采集跑在另一个 Pod(CronJob),没法通知这里失效——代价是采集后的第一位访客拿到上一版,
+# 和浏览器 max-age=300 本来允许的陈旧同一量级。没有文档(404)也缓存,免得每次都打库。
+LEARNING_STALE_SECONDS = 600
+_learning_cache: dict[str, tuple[bytes | None, float]] = {}  # key -> (JSON 字节 | None=没有, 读库时刻)
+_learning_refreshing: set[str] = set()
+_learning_lock = threading.Lock()
 
-@app.get("/api/learning/{key}")
-def learning_doc(key: str, db: Session = Depends(get_db)) -> JSONResponse:
-    row = None
-    if key in LEARNING_DOC_KEYS:
+
+def _load_learning_doc(key: str) -> bytes | None:
+    with SessionLocal() as db:
         row = db.scalar(
             select(LearningDocRow).where(LearningDocRow.key == key, LearningDocRow.is_latest)
         )
-    if not row:
+        body = JSONResponse(row.doc).body if row else None
+    _learning_cache[key] = (body, time.monotonic())
+    return body
+
+
+def _refresh_learning_doc(key: str) -> None:
+    try:
+        _load_learning_doc(key)
+    except Exception:  # 刷新失败就继续用旧值,下次请求再试
+        pass
+    finally:
+        with _learning_lock:
+            _learning_refreshing.discard(key)
+
+
+@app.get("/api/learning/{key}")
+def learning_doc(key: str, background: BackgroundTasks) -> Response:
+    if key not in LEARNING_DOC_KEYS:
         raise HTTPException(404, "no such document")
-    return JSONResponse(row.doc, headers={"Cache-Control": LEARNING_CACHE})
+    cached = _learning_cache.get(key)
+    if cached is None:
+        body = _load_learning_doc(key)
+    else:
+        body, fetched_at = cached
+        if time.monotonic() - fetched_at > LEARNING_STALE_SECONDS:
+            with _learning_lock:
+                start = key not in _learning_refreshing
+                _learning_refreshing.add(key)
+            if start:
+                background.add_task(_refresh_learning_doc, key)
+    if body is None:
+        # 不能 raise:抛异常时后台刷新任务不会执行,"没有"会一直缓存下去
+        return JSONResponse({"detail": "no such document"}, status_code=404, background=background)
+    return Response(body, media_type="application/json", headers={"Cache-Control": LEARNING_CACHE})
+
+
+# 手动采集:站点 English 页登录后的「立即刷新」。与 CronJob 跑同一段 collect_one(合并只增不减,
+# 白天多跑几次无害),凭证来自本 Deployment 的 env(DUOLINGO_JWT / PRAKTIKA_REFRESH_TOKEN)。
+# 同步执行(十来秒),一次只跑一个;两次之间至少隔 REFRESH_COOLDOWN_SECONDS,别把多邻国接口打太勤。
+REFRESH_COOLDOWN_SECONDS = 600
+_refresh_lock = threading.Lock()
+_last_refresh = 0.0
+
+
+@app.post("/api/learning/refresh")
+def refresh_learning(user: UserRow = Depends(auth_dep)) -> JSONResponse:
+    global _last_refresh
+    if user.github_login.lower() not in GITHUB_ALLOWLIST:
+        raise HTTPException(403, "not allowed")
+    wait = REFRESH_COOLDOWN_SECONDS - (time.monotonic() - _last_refresh)
+    if wait > 0:
+        raise HTTPException(429, f"refreshed just now, try again in {int(wait) + 1}s")
+    if not _refresh_lock.acquire(blocking=False):
+        raise HTTPException(409, "a refresh is already running")
+    try:
+        result: dict[str, str] = {}
+        with SessionLocal() as db:
+            for source, (key, *_rest) in collect.SOURCES.items():
+                try:
+                    result[source] = collect.collect_one(db, source)
+                except RuntimeError as e:
+                    result[source] = f"failed: {e}"
+                    continue
+                _load_learning_doc(key)  # 本进程缓存立刻换成新文档
+        _last_refresh = time.monotonic()
+    finally:
+        _refresh_lock.release()
+    ok = result.get("duolingo") == "ok"
+    return JSONResponse({"ok": ok, "sources": result}, status_code=200 if ok else 502)

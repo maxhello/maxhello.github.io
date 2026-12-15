@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { OwnerSignIn, OwnerSyncButton } from '../components/OwnerSync'
 import { learning } from '../lib/learning'
 import { Link } from 'react-router-dom'
 import { Card, SectionTitle, SectionSubtitle } from '../components/ui'
@@ -1140,6 +1141,7 @@ export default function English() {
               </span>
             </div>
           ) : null}
+          <OwnerSyncButton />
           </div>
         </div>
         <RecentPanel />
@@ -1241,13 +1243,13 @@ export default function English() {
       </Card>
 
       <p className="text-sm text-gray-500">
-        Data source: Duolingo API (updated daily via GitHub Actions) · study time as recorded by
+        Data source: Duolingo API (synced daily) · study time as recorded by
         Duolingo.{' '}
         {hasSpeaking &&
           'Speaking: Praktika app data, minutes from lesson start to finish, abandoned attempts not counted; days in Beijing time. '} Score tracked since Aug 16 — earlier moves unrecorded, Aug 16–20 reconstructed from
         unit progress. Score step dates from lesson timestamps since Aug 29 and from snapshot times
         before. Started Jul 27 via placement test (Intro skipped, score placed in A1); ≈ is the
-        estimate for the next score 🦉
+        estimate for the next score 🦉 · <OwnerSignIn />
       </p>
     </div>
   )

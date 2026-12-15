@@ -19,6 +19,8 @@ def make_client(github_login: str = "maxhello", pat_ok: bool = True):
     main._github_login = (lambda pat: github_login) if pat_ok else (lambda pat: None)
     main.Base.metadata.drop_all(main.engine)
     main.Base.metadata.create_all(main.engine)
+    main._learning_cache.clear()
+    main._last_refresh = 0.0
     with TestClient(
         main.app, base_url="https://testserver"
     ) as client:  # https 让 secure cookie 可回传
@@ -615,3 +617,110 @@ def test_learning_doc_unknown_or_missing_is_404():
     with make_client() as client:
         assert client.get("/api/learning/praktika-history").status_code == 404
         assert client.get("/api/learning/users").status_code == 404
+
+
+def test_learning_doc_is_cached_then_refreshed_when_stale(monkeypatch):
+    import collect
+    import models
+
+    with make_client() as client:
+        with models.SessionLocal() as db:
+            collect.save_doc(db, "duolingo-history", {"v": 1})
+        assert client.get("/api/learning/duolingo-history").json() == {"v": 1}
+
+        with models.SessionLocal() as db:
+            collect.save_doc(db, "duolingo-history", {"v": 2})
+        # 未过期:直接回缓存,不打库
+        assert client.get("/api/learning/duolingo-history").json() == {"v": 1}
+
+        # 过期:这次仍回旧值,响应后后台重读;下一次拿到新值
+        monkeypatch.setattr(main, "LEARNING_STALE_SECONDS", -1)
+        assert client.get("/api/learning/duolingo-history").json() == {"v": 1}
+        assert client.get("/api/learning/duolingo-history").json() == {"v": 2}
+
+
+def test_learning_doc_missing_is_cached_until_stale(monkeypatch):
+    import collect
+    import models
+
+    with make_client() as client:
+        assert client.get("/api/learning/praktika-history").status_code == 404
+        with models.SessionLocal() as db:
+            collect.save_doc(db, "praktika-history", {"p": 1})
+        assert client.get("/api/learning/praktika-history").status_code == 404
+        monkeypatch.setattr(main, "LEARNING_STALE_SECONDS", -1)
+        client.get("/api/learning/praktika-history")
+        assert client.get("/api/learning/praktika-history").json() == {"p": 1}
+
+
+def test_learning_doc_is_gzipped():
+    import collect
+    import models
+
+    doc = {"days": [{"date": f"2026-08-{d:02d}", "totalXp": d * 100} for d in range(1, 29)]}
+    with make_client() as client:
+        with models.SessionLocal() as db:
+            collect.save_doc(db, "duolingo-history", doc)
+        r = client.get("/api/learning/duolingo-history", headers={"Accept-Encoding": "gzip"})
+        assert r.headers.get("content-encoding") == "gzip"
+        assert r.json() == doc
+
+
+def _fake_collector(monkeypatch, module, mutate):
+    import json
+
+    def run():
+        data = json.loads(module.OUT.read_text())
+        mutate(data)
+        module.OUT.write_text(json.dumps(data))
+
+    monkeypatch.setattr(module, "main", run)
+
+
+def test_refresh_requires_login():
+    with make_client() as client:
+        assert client.post("/api/learning/refresh").status_code == 401
+
+
+def test_refresh_rejects_user_no_longer_allowlisted(monkeypatch):
+    with make_client() as client:
+        token = login(client)
+        monkeypatch.setattr(main, "GITHUB_ALLOWLIST", {"alice"})
+        assert client.post("/api/learning/refresh", headers=auth(token)).status_code == 403
+
+
+def test_refresh_collects_and_updates_cache_then_cools_down(monkeypatch):
+    import collect
+    import models
+    from collectors import duolingo
+
+    monkeypatch.setenv("DUOLINGO_JWT", "jwt")
+    monkeypatch.delenv("PRAKTIKA_REFRESH_TOKEN", raising=False)
+    _fake_collector(monkeypatch, duolingo, lambda d: d.update(v=2))
+    with make_client() as client:
+        with models.SessionLocal() as db:
+            collect.save_doc(db, "duolingo-history", {"v": 1})
+        assert client.get("/api/learning/duolingo-history").json() == {"v": 1}  # 进缓存
+        token = login(client)
+
+        r = client.post("/api/learning/refresh", headers=auth(token))
+        assert r.status_code == 200, r.text
+        assert r.json() == {"ok": True, "sources": {"duolingo": "ok", "praktika": "skipped"}}
+        # 缓存没过期也立刻是新文档
+        assert client.get("/api/learning/duolingo-history").json() == {"v": 2}
+
+        assert client.post("/api/learning/refresh", headers=auth(token)).status_code == 429
+
+
+def test_refresh_failure_keeps_old_doc(monkeypatch):
+    import collect
+    import models
+
+    monkeypatch.delenv("DUOLINGO_JWT", raising=False)  # 没配凭证 = 多邻国失败
+    with make_client() as client:
+        with models.SessionLocal() as db:
+            collect.save_doc(db, "duolingo-history", {"v": 1})
+        r = client.post("/api/learning/refresh", headers=auth(login(client)))
+        assert r.status_code == 502
+        assert "DUOLINGO_JWT" in r.json()["sources"]["duolingo"]
+        assert client.get("/api/learning/duolingo-history").json() == {"v": 1}
