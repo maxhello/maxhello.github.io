@@ -1,0 +1,31 @@
+# 语音 agent(agents/tutor/)的检查。agent 是手动 `lk agent deploy` 上线的,这里只做把关不部署。
+# 需要真实 LiveKit 凭证的行为测试在 CI 里自动跳过(没有 .env.local)。
+name: agent-tests
+
+on:
+  push:
+    branches: [main]
+    paths: ["agents/tutor/**", ".github/workflows/agent-tests.yml"]
+  pull_request:
+    paths: ["agents/tutor/**", ".github/workflows/agent-tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agents/tutor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: agents/tutor/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run pytest -q

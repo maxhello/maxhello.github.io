@@ -5,6 +5,7 @@
 
 import asyncio
 import json
+import os
 from types import SimpleNamespace
 from unittest import mock
 
@@ -25,6 +26,16 @@ GOOD = json.dumps(
     ensure_ascii=False,
 )
 NO_ISSUE = json.dumps({"issue": False})
+
+
+@pytest.fixture(autouse=True)
+def _placeholder_livekit_key(monkeypatch):
+    """构造 Assistant 时 inference 插件要求有 key(本测试不连网,占位即可);
+    没有 .env.local 的环境(CI)否则全挂。已有真 key 时不覆盖。"""
+    monkeypatch.setenv("LIVEKIT_API_KEY", os.getenv("LIVEKIT_API_KEY") or "test-key")
+    monkeypatch.setenv(
+        "LIVEKIT_API_SECRET", os.getenv("LIVEKIT_API_SECRET") or "test-secret"
+    )
 
 
 class StubStream:

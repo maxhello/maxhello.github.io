@@ -14,7 +14,23 @@ permissions:
   packages: write
 
 jobs:
+  # 测试不过不出镜像:采集器的合并逻辑写坏了会直接丢历史数据
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: site-api/uv.lock
+      - run: uv sync --locked
+      - run: uv run pytest -q
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
