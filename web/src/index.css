@@ -683,6 +683,7 @@ body {
 
   /* 整体字号与间距 */
   .resume { padding-top: 0 !important; font-size: 9pt; line-height: 1.4; }
+  .ios-print .resume { zoom: 0.75; } /* 见 Resume.tsx:iOS 打印比例补偿 */
   /* Tailwind 4 的 space-y 用 margin-block-end,统一清掉改用 flex gap */
   .resume, .resume .space-y-5, .resume .space-y-3, .resume .space-y-2 { display: flex; flex-direction: column; }
   .resume > *, .resume .space-y-5 > *, .resume .space-y-3 > *, .resume .space-y-2 > *, .resume .space-y-1\.5 > * { margin-block: 0 !important; }

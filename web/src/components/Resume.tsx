@@ -94,6 +94,15 @@ export default function Resume() {
   const timeline = useInView<HTMLOListElement>('-80px')
   const langs = useInView<HTMLDivElement>()
 
+  // iOS(所有浏览器都是 WebKit)打印按 1 CSS px = 1pt 排版,比桌面(0.75pt)大 1/3,
+  // 一页 A4 会溢出到第 2 页;打上标记,打印样式里对简历 zoom 0.75 抵消(iPadOS 的 UA 是 Mac,靠触点数区分)
+  useEffect(() => {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+    if (!ios) return
+    document.documentElement.classList.add('ios-print')
+    return () => document.documentElement.classList.remove('ios-print')
+  }, [])
+
   return (
     <section className="resume space-y-10 pt-8">
       <div className="resume-noprint">
